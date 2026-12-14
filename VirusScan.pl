@@ -127,7 +127,7 @@ my $reference_genome = "";
 
 $refrence_genome_taxonomy = "Homo";
 
-$reference_genome = "/storage1/fs1/songcao/Active/Database/hg38_database/humancdna/gencode44/full/gencode.v44.transcripts.simplified.fa";
+$reference_genome = "/storage1/fs1/dinglab/Active/Projects/scao/Database/hg38_database/humancdna/gencode44/full/gencode.v44.transcripts.simplified.fa";
 
 #####################################################################################
 # everything else below should be automated
@@ -409,7 +409,7 @@ if (($step_number == 0) || ($step_number == 14) || ($step_number >= 22)) {
     $last_job_id = undef;  # the full dependency is in $dep; do not add a second -w
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" " .
         "bsub -g /$compute_username/$group_name -q $q_name " .
         "-J \"$current_job_file\" " .
@@ -544,7 +544,7 @@ sub bsub_bwa{
 
     # Submit with docker + mounts (following seq_QC style)
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" " .
         "bsub -g /$compute_username/$group_name -q $q_name " .
         "-J \"$current_job_file\" " .
@@ -623,7 +623,7 @@ sub split_for_RepeatMasker {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" " .
         "bsub -g /$compute_username/$group_name -q $q_name " .
         "-J \"$current_job_file\" " .
@@ -694,6 +694,13 @@ sub submit_job_array_RM {
     print $RM '    echo "Running RepeatMasker attempt $attempt on $RMIN" >&2',"\n";
     print $RM '    RepeatMasker -pa 4 -species "homo sapiens" "$RMIN"',"\n";
     print $RM '    attempt=$((attempt+1))',"\n";
+    # RepeatMasker writes no .masked file when the chunk has no repeats; that is not a failure.
+    # Keep all reads of the chunk (unmasked) and stop retrying.
+    print $RM '    if [ ! -s "$RMOUT" ] && [ -s "${RMIN}.out" ] && grep -q -i "no repetitive sequences" "${RMIN}.out"',"\n";
+    print $RM "    then\n";
+    print $RM '      echo "No repetitive sequences detected in $RMIN; copying it to $RMOUT" >&2',"\n";
+    print $RM '      cp -f "$RMIN" "$RMOUT"',"\n";
+    print $RM "    fi\n";
     print $RM "  done\n\n";
 
     print $RM '  if [ ! -s "$RMOUT" ]',"\n";
@@ -719,7 +726,7 @@ sub submit_job_array_RM {
     my $famdb_cont = "/opt/conda/envs/virusscan/share/RepeatMasker/Libraries/famdb";
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active /storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active $famdb_host:$famdb_cont:ro\" " .
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active /storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active $famdb_host:$famdb_cont:ro\" " .
         "bsub -g /$compute_username/$group_name -q $q_name " .
         "-J \"$current_job_file\[1-$file_number_of_RepeatMasker\]\" " .
         "$dep" .
@@ -796,7 +803,7 @@ sub seq_QC {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active " .
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" " .
         "bsub -g /$compute_username/$group_name -q $q_name " .
         "-J \"$current_job_file\" " .
@@ -861,7 +868,7 @@ sub split_for_blast_RefG {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\" $dep ".
@@ -919,7 +926,7 @@ sub submit_job_array_blast_RefG {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\[1-$file_number_of_Blast_Ref_Genome\]\" $dep ".
@@ -978,7 +985,7 @@ sub parse_blast_RefG {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\[1-$file_number_of_Blast_Ref_Genome\]\" $dep ".
@@ -1039,7 +1046,7 @@ sub pool_split_for_blast_N {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\" $dep ".
@@ -1100,7 +1107,7 @@ sub submit_job_array_blast_N {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
@@ -1176,7 +1183,7 @@ sub parse_blast_N {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
@@ -1235,7 +1242,7 @@ sub blast_S {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
@@ -1289,7 +1296,7 @@ sub report_for_each_sample {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\" $dep ".
@@ -1342,7 +1349,7 @@ sub summary_for_each_sample {
     }
 
     $bsub_com =
-        "LSF_DOCKER_VOLUMES=\"/storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
+        "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
         "-J \"$current_job_file\" $dep ".
