@@ -170,9 +170,13 @@ while (my $result = $report->next_result) {
         }
         $has_other = 1 if defined $assignment{"other"};
 
-        # If a sequence hits virus and any other species with the same e value, assign "Ambiguous"
+        # If a sequence hits virus and any other species with the same e value, assign "Ambiguous".
+        # Homo and Artificial are included: a read that matches a human or a vector
+        # sequence as well as a virus entry (e.g. the human flank of a proviral
+        # integration clone, or a vector backbone) is not evidence of the virus.
         if ((defined $assignment{"Viruses"}) &&
-            (defined $assignment{"Bacteria"} || defined $assignment{"Fungi"} || defined $assignment{"Mus"} || defined $assignment{"Phage"} || defined $assignment{"other"})) {
+            (defined $assignment{"Bacteria"} || defined $assignment{"Fungi"} || defined $assignment{"Mus"} || defined $assignment{"Phage"} || defined $assignment{"other"} ||
+             defined $assignment{"Homo"} || defined $assignment{"Artificial"})) {
             $assignment{"Ambiguous"} = $assignment{"Viruses"};
             delete $assignment{"Viruses"};
         }

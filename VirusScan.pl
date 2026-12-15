@@ -129,6 +129,12 @@ $refrence_genome_taxonomy = "Homo";
 
 $reference_genome = "/storage1/fs1/dinglab/Active/Projects/scao/Database/hg38_database/humancdna/gencode44/full/gencode.v44.transcripts.simplified.fa";
 
+# BLAST database of the human genome, used in step 10 to re-check reads assigned to
+# Viruses (human_genome_filter.pl). Hits to contigs whose name starts with "chr"
+# (except chrEBV) count as human; the viral contigs of GRCh38.d1.vd1 do not.
+# Set to "" to skip the check.
+my $human_genome_db = "/storage1/fs1/dinglab/Active/Projects/scao/Database/hg38_database/GRCh38.d1.vd1/GRCh38.d1.vd1.fa";
+
 #####################################################################################
 # everything else below should be automated
 my $HOME = $ENV{HOME};
@@ -1168,10 +1174,21 @@ sub parse_blast_N {
     print $PBN "  fi\n";
     print $PBN '  while [ ${CHECK} -eq 10 ]',"\n";
     print $PBN "  do\n";
+    print $PBN '    rm -f "${PARSED}.before_genome_filter" "${PARSED}.genome_blast.tsv"',"\n";
     print $PBN "    ".$run_script_path."BLASTn_NT_parser.v3.pl ".$log_dir." ".$sample_full_path."/".$sample_name.".$BLAST_NT_DIR_SUFFIX \"\${BlastNOUT}\"\n";
     print $PBN "    ".$run_script_path."check_Blast_parsed_file.pl \"\${PARSED}\"\n";
     print $PBN "    CHECK=\$?\n";
     print $PBN "  done\n";
+    if ($human_genome_db ne "") {
+        # re-check reads assigned to Viruses against the human genome; the script
+        # changes nothing when it is run again on a file that is already filtered
+        print $PBN "  ".$run_script_path."human_genome_filter.pl \"\${PARSED}\" \"\${BlastNIN}\" $human_genome_db\n";
+        print $PBN '  if [ $? -ne 0 ]',"\n";
+        print $PBN "  then\n";
+        print $PBN '    echo "human genome filter failed for ${PARSED}" >&2',"\n";
+        print $PBN "    exit 1\n";
+        print $PBN "  fi\n";
+    }
     print $PBN "fi\n";
     close($PBN);
 
