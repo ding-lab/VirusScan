@@ -32,6 +32,7 @@ my $blastdb_nt   = "/storage1/fs1/songcao/Active/Database/nt/nt";
 # cutoff value for having a good hit
 my $E_cutoff = 1e-10;
 my $havedefinedHit = 0;
+my %tie_count;   # per query: number of tied best hits filed under Viruses / Artificial
 
 # create output file
 my $outFile = $blastout;
@@ -95,6 +96,7 @@ while (my $result = $report->next_result) {
     my $best_e = 100;
     my $hit_count = 0;
     $havedefinedHit = 0;
+    %tie_count = ();
 
     while (my $hit = $result->next_hit) {
 
@@ -171,12 +173,21 @@ while (my $result = $report->next_result) {
         $has_other = 1 if defined $assignment{"other"};
 
         # If a sequence hits virus and any other species with the same e value, assign "Ambiguous".
-        # Homo and Artificial are included: a read that matches a human or a vector
-        # sequence as well as a virus entry (e.g. the human flank of a proviral
-        # integration clone, or a vector backbone) is not evidence of the virus.
+        # A tie with Artificial counts only if the tied best hits contain at least as many
+        # artificial entries as virus entries: a vector backbone read matches many vectors
+        # and few entries filed under a virus, while a real viral read matches many viral
+        # genomes and only the few vectors that carry a piece of that virus
+        # (e.g. HPV16 L1 reads and cloning vector p119L1e).
+        # A tie with Homo is NOT decided here: nt files some sequences under the wrong
+        # organism (human flank of a provirus clone under the virus, viral part of an
+        # integration-site clone under Homo sapiens). The read keeps both its Viruses and
+        # its Homo line, and human_genome_filter.pl (step 10) changes Viruses to Ambiguous
+        # only if the read also aligns to the human genome.
+        my $artificial_tie = (defined $assignment{"Artificial"} &&
+                              ($tie_count{"Artificial"} || 0) >= ($tie_count{"Viruses"} || 0)) ? 1 : 0;
         if ((defined $assignment{"Viruses"}) &&
             (defined $assignment{"Bacteria"} || defined $assignment{"Fungi"} || defined $assignment{"Mus"} || defined $assignment{"Phage"} || defined $assignment{"other"} ||
-             defined $assignment{"Homo"} || defined $assignment{"Artificial"})) {
+             $artificial_tie)) {
             $assignment{"Ambiguous"} = $assignment{"Viruses"};
             delete $assignment{"Viruses"};
         }
@@ -370,6 +381,7 @@ sub PhyloType {
     # Artificial
     if (lineage_contains_regex($lineage_ref, qr/^artificial sequences$/i) ||
         lineage_contains_regex($lineage_ref, qr/artificial sequences/i)) {
+        $tie_count{"Artificial"}++;
         if (!defined $assignment_ref->{"Artificial"}) {
             $assignment_ref->{"Artificial"} = $Lineage . "\t" . $hit_ref->name . "\t" . $hit_ref->significance;
         }
@@ -435,6 +447,7 @@ sub PhyloType {
             }
         }
 
+        $tie_count{"Viruses"}++;
         if (!defined $assignment_ref->{"Viruses"}) {
             $assignment_ref->{"Viruses"} = $Lineage . "\t" . $hit_ref->name . "\t" . $hit_ref->significance;
         }

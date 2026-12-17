@@ -5,11 +5,16 @@ use File::Copy;
 
 my $usage = "
 This script re-checks the reads assigned to Viruses in a .blastn.parsed file
-against the human genome. A read that aligns to a human contig with
->= <min identity> over >= <min coverage> of its length is changed from
-Viruses to Homo.
+against the human genome.
+- A read with only a Viruses line that aligns to a human contig with
+  >= <min identity> over >= <min coverage> of its length is changed to Homo.
+- A read with a Viruses line and a Homo line (its best nt hits tie between a
+  virus entry and a human entry) is changed to Ambiguous if it aligns to a
+  human contig with >= <min identity> over >= <min coverage for ties> of its
+  length. Without such an alignment it stays Viruses: the human-labelled nt entry then
+  holds viral sequence (e.g. the viral part of an integration-site clone).
 
-perl $0 <blastn.parsed> <fasta used for blastn> <human genome blast db> [min identity=95] [min coverage=0.9]
+perl $0 <blastn.parsed> <fasta used for blastn> <human genome blast db> [min identity=95] [min coverage=0.9] [min coverage for ties=0.5]
 
 Only contigs whose name starts with \"chr\" (except chrEBV) count as human, so
 the viral contigs of GRCh38.d1.vd1 (CMV, HBV, HPV..., chrEBV) are ignored.
@@ -21,10 +26,11 @@ Files written next to the parsed file, only when a read is checked/changed:
 Running it again on a filtered file changes nothing.
 ";
 
-die $usage unless (scalar @ARGV >= 3 && scalar @ARGV <= 5);
-my ($parsed, $fasta, $genome_db, $min_ident, $min_cov) = @ARGV;
-$min_ident = 95  unless defined $min_ident;
-$min_cov   = 0.9 unless defined $min_cov;
+die $usage unless (scalar @ARGV >= 3 && scalar @ARGV <= 6);
+my ($parsed, $fasta, $genome_db, $min_ident, $min_cov, $min_cov_tie) = @ARGV;
+$min_ident   = 95  unless defined $min_ident;
+$min_cov     = 0.9 unless defined $min_cov;
+$min_cov_tie = 0.5 unless defined $min_cov_tie;
 
 my $blast_tsv = $parsed.".genome_blast.tsv";
 my $backup    = $parsed.".before_genome_filter";
@@ -32,12 +38,15 @@ my $query_fa  = $parsed.".genome_query.fa";
 
 # reads assigned to Viruses
 my %viral = ();
+my %homo_line = (); # reads that also have a Homo line (tie between a virus and a human nt entry)
 open(my $IN, "<", $parsed) or die "can not open file $parsed!\n";
 while (my $line = <$IN>) {
     next if $line =~ /^#/;
     chomp $line;
     my ($read, $len, $category) = split("\t", $line);
-    $viral{$read} = 1 if (defined $category && $category eq "Viruses");
+    next unless defined $category;
+    $viral{$read} = 1 if $category eq "Viruses";
+    $homo_line{$read} = 1 if $category eq "Homo";
 }
 close $IN;
 
@@ -84,7 +93,8 @@ while (my $line = <$BL>) {
     my ($q, $s, $pident, $alen, $qlen, $qs, $qe, $ss, $se, $evalue, $bits) = split("\t", $line);
     next unless ($s =~ /^chr/ && $s ne "chrEBV");
     next unless $pident >= $min_ident;
-    next unless ($qe - $qs + 1) / $qlen >= $min_cov;
+    my $cov_cutoff = defined $homo_line{$q} ? $min_cov_tie : $min_cov;
+    next unless ($qe - $qs + 1) / $qlen >= $cov_cutoff;
     if (!defined $human{$q} || $bits > $human{$q}[2]) {
         $human{$q} = [$s, $evalue, $bits];
     }
@@ -92,7 +102,11 @@ while (my $line = <$BL>) {
 close $BL;
 
 my $n_human = scalar(keys %human);
+my $n_tie = scalar(grep { defined $homo_line{$_} } keys %viral);
+my $n_tie_human = scalar(grep { defined $homo_line{$_} } keys %human);
 print scalar(keys %viral), " Viruses reads checked, $n_human match the human genome in $parsed\n";
+print "  of these, $n_tie tie with a human nt entry: $n_tie_human match the human genome (-> Ambiguous), ",
+      $n_tie - $n_tie_human, " do not (stay Viruses)\n";
 exit 0 if $n_human == 0;
 
 # rewrite the parsed file
@@ -104,8 +118,14 @@ while (my $line = <$IN>) {
     if ($line !~ /^#/) {
         my @f = split("\t", $line);
         if (defined $f[2] && $f[2] eq "Viruses" && defined $human{$f[0]}) {
-            my ($s, $evalue) = @{$human{$f[0]}};
-            $line = join("\t", $f[0], $f[1], "Homo", "Homo", $s, $evalue)."\n";
+            if (defined $homo_line{$f[0]}) {
+                # tie with a human nt entry, confirmed by the genome: same line, category Ambiguous
+                $f[2] = "Ambiguous";
+                $line = join("\t", @f);
+            } else {
+                my ($s, $evalue) = @{$human{$f[0]}};
+                $line = join("\t", $f[0], $f[1], "Homo", "Homo", $s, $evalue)."\n";
+            }
         }
     }
     print $OUT $line;

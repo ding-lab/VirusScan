@@ -152,7 +152,13 @@ my $file_number_of_RepeatMasker = 100; #default
 # the number of small fasta files to split to from a large file for Blast_Reference_Genome
 my $file_number_of_Blast_Ref_Genome = 2; #default
 # the number of small fasta files to split to from a large file for Blast_N
-my $file_number_of_Blast_N = 2; #default
+my $file_number_of_Blast_N = 2; #default (minimum number of files)
+# maximum number of reads in one Blast_N file. When the steps are run one by one
+# (--step 8, 9, 10, 11) the reads are split into as many files as needed
+# (at least $file_number_of_Blast_N) and the job arrays of steps 9-11 cover all of them.
+# In the run-all modes (--step 0, --step >= 22) the job arrays are submitted before the
+# number of reads is known, so the fixed $file_number_of_Blast_N is used there.
+my $max_reads_per_Blast_N_file = 10000;
 # the number of small fasta files to split to from a large file for Blast_X
 #my $file_number_of_Blast_X = 200; #default
 
@@ -1033,12 +1039,34 @@ sub pool_split_for_blast_N {
     print $BNS 'rm -f "$RefGFiltered_fa" || true',"\n";
     print $BNS 'cat ${RefG_DIR}/*.RefGfiltered.fa >> "$RefGFiltered_fa"',"\n";
 
+    # number of files: at most $max_reads_per_Blast_N_file reads per file (step-by-step mode only)
+    my $max_reads = $step_by_step ? $max_reads_per_Blast_N_file : 0;
+    print $BNS "MAXREADS=$max_reads\n";
+    print $BNS "NFILE=$file_number_of_Blast_N\n";
+    print $BNS 'if [ ${MAXREADS} -gt 0 ]',"\n";
+    print $BNS "then\n";
+    print $BNS '  NSEQ=$(grep -c ">" "$RefGFiltered_fa")',"\n";
+    print $BNS '  N=$(( NSEQ / MAXREADS + 1 ))',"\n";
+    print $BNS '  if [ ${N} -gt ${NFILE} ]; then NFILE=${N}; fi',"\n";
+    # an old split with files over the limit is removed (with its blast results) and made again
+    print $BNS '  for f in "${BN_DIR}"/*.RefGfiltered.fa_file*[0-9].fa',"\n";
+    print $BNS "  do\n";
+    print $BNS '    [ -e "$f" ] || continue',"\n";
+    print $BNS '    if [ $(grep -c ">" "$f") -gt ${MAXREADS} ]',"\n";
+    print $BNS "    then\n";
+    print $BNS '      echo "[BN_split] $f has more than ${MAXREADS} reads, removing the old split and its results"',"\n";
+    print $BNS '      rm -f "${BN_DIR}"/*',"\n";
+    print $BNS "      break\n";
+    print $BNS "    fi\n";
+    print $BNS "  done\n";
+    print $BNS "fi\n";
+    print $BNS 'echo "[BN_split] reads=${NSEQ:-NA} files=${NFILE}"',"\n";
     print $BNS $run_script_path."check_split_BN.pl \${SAMPLE_DIR}\n";
     print $BNS "CHECK=\$?\n";
     print $BNS "echo \"[BN_split] initial CHECK=\${CHECK}\" \n";   # <-- add this
     print $BNS "while [ \${CHECK} -eq 10 ]\n";
     print $BNS "do\n";
-    print $BNS "  ".$run_script_path."split_fasta.pl -i \"\${RefGFiltered_fa}\" -o \"\${BN_DIR}\" -n $file_number_of_Blast_N -p ".$sample_name.".RefGfiltered.fa_file\n";
+    print $BNS "  ".$run_script_path."split_fasta.pl -i \"\${RefGFiltered_fa}\" -o \"\${BN_DIR}\" -n \${NFILE} -p ".$sample_name.".RefGfiltered.fa_file\n";
     print $BNS "  ".$run_script_path."check_split_BN.pl \${SAMPLE_DIR}\n";
     print $BNS "  CHECK=\$?\n";
     print $BNS "done\n";
@@ -1065,6 +1093,22 @@ sub pool_split_for_blast_N {
 
     print $bsub_com;
     submit_with_dep_cmd($bsub_com);
+}
+
+#####################################################################################
+
+# number of Blast_N files of the current sample: the files made by step 8 if they
+# exist, and never fewer than $file_number_of_Blast_N
+sub number_of_Blast_N_files {
+    my $n = $file_number_of_Blast_N;
+    my $bn_dir = $sample_full_path."/".$sample_name.".$BLAST_NT_DIR_SUFFIX";
+    if (opendir(my $BNDH, $bn_dir)) {
+        foreach my $f (readdir $BNDH) {
+            if ($f =~ /\.RefGfiltered\.fa_file(\d+)\.fa$/ && $1 > $n) { $n = $1; }
+        }
+        closedir $BNDH;
+    }
+    return $n;
 }
 
 #####################################################################################
@@ -1116,7 +1160,7 @@ sub submit_job_array_blast_N {
         "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
-        "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
+        "-J \"$current_job_file\[1-".&number_of_Blast_N_files()."\]\" $dep ".
         "-n 1 ".
         "-R \"span[hosts=1] select[mem>40000] rusage[mem=40000]\" ".
         "-M 40000000 ".
@@ -1203,7 +1247,7 @@ sub parse_blast_N {
         "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
-        "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
+        "-J \"$current_job_file\[1-".&number_of_Blast_N_files()."\]\" $dep ".
         "-n 1 ".
         "-R \"span[hosts=1] select[mem>10000] rusage[mem=10000]\" ".
         "-M 10000000 ".
@@ -1262,7 +1306,7 @@ sub blast_S {
         "LSF_DOCKER_VOLUMES=\"/scratch1/fs1/dinglab:/scratch1/fs1/dinglab /storage1/fs1/dinglab/Active:/storage1/fs1/dinglab/Active ".
         "/storage1/fs1/songcao/Active:/storage1/fs1/songcao/Active\" ".
         "bsub -g /$compute_username/$group_name -q $q_name ".
-        "-J \"$current_job_file\[1-$file_number_of_Blast_N\]\" $dep ".
+        "-J \"$current_job_file\[1-".&number_of_Blast_N_files()."\]\" $dep ".
         "-n 1 ".
         "-R \"span[hosts=1] select[mem>10000] rusage[mem=10000]\" ".
         "-M 10000000 ".
